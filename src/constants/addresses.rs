@@ -2,6 +2,7 @@ use solana_sdk::{pubkey, pubkey::Pubkey};
 use crate::*;
 use once_cell::sync::Lazy;
 
+pub const BUDGET_COMPUTE_PROGRAM: Pubkey = pubkey!("ComputeBudget111111111111111111111111111111");
 pub const PUMPFUN_PROGRAM_ID: Pubkey = pubkey!("6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P");
 pub const PUMPFUN_FEE_RECIPIENT: Pubkey = pubkey!("62qc2CNXwrYqQScmEdiZFFAnJR262PxWEuNQtxfafNgV");
 pub const PUMPFUN_FEE_CONFIG: Pubkey = pubkey!("8Wf5TiAheLUqBrKXeYg2JtAFFMWtKdG2BSFgqUcPVwTt");

@@ -1,9 +1,19 @@
 use borsh::BorshDeserialize;
 use solana_sdk::pubkey::Pubkey;
 
+#[derive(Debug, Clone, BorshDeserialize)]
+pub struct BudgetComputeUnitLimit{
+    pub unit: u32
+}
+
+#[derive(Debug, Clone, BorshDeserialize)]
+pub struct BudgetComputeUnitPrice{
+    pub micro_lamports: u64
+}
+
 #[derive(Debug, Clone)]
-pub struct MintData{
-    pub accounts: MintInstructionAccounts
+pub struct MintMetaData{
+    pub uri: String
 }
 
 #[derive(Debug, Clone)]
@@ -97,8 +107,13 @@ pub struct BuyInstructionData {
 
 #[derive(Debug, Clone)]
 pub struct BuyInstructionAccounts {
+    pub fee_recipient: Pubkey,
     pub mint: Pubkey,
+    pub bonding_curve: Pubkey,
+    pub associated_bonding_curve: Pubkey,
     pub user: Pubkey,
+    pub token_program: Pubkey,
+    pub creator_vault: Pubkey,
 }
 
 #[derive(Debug, Clone)]

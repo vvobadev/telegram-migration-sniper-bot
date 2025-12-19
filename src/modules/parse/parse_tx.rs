@@ -1,222 +1,150 @@
-use std::{collections::HashMap, time::Instant};
-
 use crate::*;
 use borsh::BorshDeserialize;
 use solana_sdk::{
-    address_lookup_table::state::AddressLookupTable, message::VersionedMessage, pubkey::Pubkey,
+    message::VersionedMessage, pubkey::Pubkey, signature::Signature,
     transaction::VersionedTransaction,
 };
 
+pub fn is_pumpfun_transaction_fast(transaction: &VersionedTransaction) -> bool {
+    match &transaction.message {
+        VersionedMessage::V0(v0_msg) => {
+            for ix in &v0_msg.instructions {
+                if let Some(program_id) = v0_msg.account_keys.get(ix.program_id_index as usize) {
+                    if *program_id == PUMPFUN_PROGRAM_ID {
+                        return true;
+                    }
+                }
+            }
+            false
+        }
+        VersionedMessage::Legacy(legacy_msg) => {
+            for ix in &legacy_msg.instructions {
+                if let Some(program_id) = legacy_msg.account_keys.get(ix.program_id_index as usize)
+                {
+                    if *program_id == PUMPFUN_PROGRAM_ID {
+                        return true;
+                    }
+                }
+            }
+            false
+        }
+    }
+}
+
 pub fn parse_transaction_data(
     transaction: VersionedTransaction,
-) -> (Vec<MintData>, Vec<BuyData>, Vec<SellData>) {
-    let parsing_start_time = Instant::now();
-    let _signatures = transaction.signatures;
+) -> (Signature, (u32, u64), Option<MintMetaData>, Option<BuyData>) {
+    let signature = transaction.signatures[0];
     let versioned_message = transaction.message;
 
-    let mut mint_data: Vec<MintData> = Vec::new();
-    let mut buy_data: Vec<BuyData> = Vec::new();
-    let mut sell_data: Vec<SellData> = Vec::new();
+    let mut is_mint_tx = false;
+    let mut token_creator: Option<Pubkey> = None;
+    let mut budget_compute_unit_limit = 0;
+    let mut budget_compute_price_micro_lamports = 0;
+    let mut mint_metadata: Option<MintMetaData> = None;
+    let mut dev_buy_data: Option<BuyData> = None;
 
     match versioned_message {
         VersionedMessage::V0(v0_message) => {
-            //handle recentblockhash
-            set_slot(v0_message.recent_blockhash);
-
-            let mut account_keys = v0_message.account_keys.clone();
+            let account_keys = v0_message.account_keys.clone();
 
             if account_keys.contains(&PUMPFUN_PROGRAM_ID) {
-                let _recent_blockhash = v0_message.recent_blockhash;
+                set_slot(v0_message.recent_blockhash);
                 let instructions = v0_message.instructions;
 
                 for instruction in instructions.iter() {
                     let program_id = account_keys[instruction.program_id_index as usize];
-                    if program_id == PUMPFUN_PROGRAM_ID {
-                        if instruction.data.starts_with(&PUMP_FUN_MINT_DISCRIMINATOR) {
-                            //handle alt accounts
-                            let needed_accounts_indexes = vec![
-                                instruction.accounts[0] as usize,
-                                instruction.accounts[2] as usize,
-                                instruction.accounts[3] as usize,
-                                instruction.accounts[7] as usize,
-                            ];
-                            let max_index = needed_accounts_indexes.iter().max().copied().unwrap();
 
-                            if max_index >= account_keys.len() {
-                                println!("Need alt accounts to parse mint event");
-
-                                //check if local cache has alt accounts
-                                let cached_alt_accounts = LOOKUP_TABLE_ACCOUNTS.lock().unwrap();
-
-                                for address_table_lookup in
-                                    v0_message.address_table_lookups.iter().cloned()
-                                {
-                                    if let Some(existing_alt_accounts) = cached_alt_accounts
-                                        .get(&address_table_lookup.account_key.to_string())
-                                    {
-                                        println!(
-                                            "Found in local cache: {}",
-                                            address_table_lookup.account_key.to_string()
-                                        );
-                                        let alt_accounts: Vec<Pubkey> = address_table_lookup
-                                            .writable_indexes
-                                            .iter()
-                                            .chain(address_table_lookup.readonly_indexes.iter())
-                                            .map(|element| {
-                                                Pubkey::from_str_const(
-                                                    &existing_alt_accounts[*element as usize],
-                                                )
-                                            })
-                                            .collect();
-
-                                        account_keys.extend_from_slice(&alt_accounts);
-                                    } else {
-                                        tokio::spawn(async move {
-                                            fetch_alt_accounts(address_table_lookup.account_key);
-                                        });
-                                        break;
-                                    }
-                                }
-                                continue;
-                            }
-
+                    //handle budget compute unit limit and price
+                    if program_id == BUDGET_COMPUTE_PROGRAM {
+                        if instruction
+                            .data
+                            .starts_with(&SET_BUDGET_COMPUTE_UNIT_LIMIT_DISCRIMINATOR)
+                        {
+                            let mut data = &instruction.data[1..];
+                            let budget_compute_unit_limit_data =
+                                BudgetComputeUnitLimit::deserialize(&mut data).unwrap();
+                            budget_compute_unit_limit = budget_compute_unit_limit_data.unit;
+                        } else if instruction
+                            .data
+                            .starts_with(&SET_BUDGET_COMPUTE_UNIT_PRICE_DISCRIMINATOR)
+                        {
+                            let mut data = &instruction.data[1..];
+                            let budget_compute_price =
+                                BudgetComputeUnitPrice::deserialize(&mut data).unwrap();
+                            budget_compute_price_micro_lamports =
+                                budget_compute_price.micro_lamports;
+                        }
+                    } else if program_id == PUMPFUN_PROGRAM_ID {
+                        if instruction
+                            .data
+                            .starts_with(&PUMP_FUN_CREATE_V1_DISCRIMINATOR)
+                        {
+                            is_mint_tx = true;
                             let mut data = &instruction.data[8..];
                             let mint_ix_data = MintInstructionData::deserialize(&mut data).unwrap();
-                            let mint_accounts = MintInstructionAccounts {
-                                mint: account_keys[instruction.accounts[0] as usize],
-                                bonding_curve: account_keys[instruction.accounts[2] as usize],
-                                associated_bonding_curve: account_keys
-                                    [instruction.accounts[3] as usize],
-                                user: account_keys[instruction.accounts[7] as usize],
-                                creator: mint_ix_data.creator,
+                            let token_metadata = MintMetaData {
+                                uri: mint_ix_data.uri,
                             };
 
-                            let new_mint_data = MintData {
-                                accounts: mint_accounts,
-                            };
-                            mint_data.push(new_mint_data);
-                            // dev_log!("Parsing took :{:?}", parsing_start_time.elapsed());
-                        } else if instruction.data.starts_with(&PUMP_FUN_BUY_DISCRIMINATOR) {
-                            //handle alt accounts
-                            let needed_accounts_indexes = vec![
-                                instruction.accounts[2] as usize,
-                                instruction.accounts[6] as usize,
-                            ];
-                            let max_index = needed_accounts_indexes.iter().max().copied().unwrap();
-
-                            if max_index >= account_keys.len() {
-                                println!("Need alt accounts to parse buy event");
-
-                                //check if local cache has alt accounts
-                                let cached_alt_accounts = LOOKUP_TABLE_ACCOUNTS.lock().unwrap();
-
-                                for address_table_lookup in
-                                    v0_message.address_table_lookups.iter().cloned()
-                                {
-                                    if let Some(existing_alt_accounts) = cached_alt_accounts
-                                        .get(&address_table_lookup.account_key.to_string())
-                                    {
-                                        println!(
-                                            "Found in local cache: {}",
-                                            address_table_lookup.account_key.to_string()
-                                        );
-                                        let alt_accounts: Vec<Pubkey> = address_table_lookup
-                                            .writable_indexes
-                                            .iter()
-                                            .chain(address_table_lookup.readonly_indexes.iter())
-                                            .map(|element| {
-                                                Pubkey::from_str_const(
-                                                    &existing_alt_accounts[*element as usize],
-                                                )
-                                            })
-                                            .collect();
-
-                                        account_keys.extend_from_slice(&alt_accounts);
-                                    } else {
-                                        tokio::spawn(async move {
-                                            fetch_alt_accounts(address_table_lookup.account_key);
-                                        });
-                                        println!(
-                                            "Skipping...",
-                                        );
-                                        break;
-                                    }
-                                }
-                                continue;
-                            }
-
+                            mint_metadata = Some(token_metadata);
+                            token_creator = Some(mint_ix_data.creator);
+                        } else if instruction
+                            .data
+                            .starts_with(&PUMP_FUN_CREATE_V2_DISCRIMINATOR)
+                        {
+                            is_mint_tx = true;
                             let mut data = &instruction.data[8..];
-                            let buy_ix_data = BuyInstructionData::deserialize(&mut data).unwrap();
-                            let buy_accounts = BuyInstructionAccounts {
-                                mint: account_keys[instruction.accounts[2] as usize],
-                                user: account_keys[instruction.accounts[6] as usize],
+                            let mint_ix_data = MintInstructionData::deserialize(&mut data).unwrap();
+                            let token_metadata = MintMetaData {
+                                uri: mint_ix_data.uri,
                             };
 
-                            let new_buy_data = BuyData {
-                                accounts: buy_accounts,
-                                data: buy_ix_data,
-                            };
-                            buy_data.push(new_buy_data);
-                            // dev_log!("Parsing took :{:?}", parsing_start_time.elapsed());
-                        } else if instruction.data.starts_with(&PUMP_FUN_SELL_DISCRIMINATOR) {
-                            //handle alt accounts
-                            let needed_accounts_indexes = vec![
+                            mint_metadata = Some(token_metadata);
+                            token_creator = Some(mint_ix_data.creator);
+                        } else if (instruction.data.starts_with(&PUMP_FUN_BUY_DISCRIMINATOR)
+                            || instruction
+                                .data
+                                .starts_with(&PUMP_FUN_BUY_EXACT_IN_DISCRIMINATOR))
+                            && is_mint_tx
+                        {
+                            let needed_account_keys_index = vec![
+                                instruction.accounts[1] as usize,
                                 instruction.accounts[2] as usize,
+                                instruction.accounts[3] as usize,
+                                instruction.accounts[4] as usize,
                                 instruction.accounts[6] as usize,
+                                instruction.accounts[8] as usize,
+                                instruction.accounts[9] as usize,
                             ];
-                            let max_index = needed_accounts_indexes.iter().max().copied().unwrap();
+                            let max_index = needed_account_keys_index.iter().max();
 
-                            if max_index >= account_keys.len() {
-                                println!("Need alt accounts to parse sell event");
+                            if let Some(max_index_value) = max_index
+                                && account_keys.len() > *max_index_value
+                            {
+                                let mut data = &instruction.data[8..];
+                                let buy_ix_data =
+                                    BuyInstructionData::deserialize(&mut data).unwrap();
+                                let buy_accounts = BuyInstructionAccounts {
+                                    fee_recipient: account_keys[instruction.accounts[1] as usize],
+                                    mint: account_keys[instruction.accounts[2] as usize],
+                                    bonding_curve: account_keys[instruction.accounts[3] as usize],
+                                    associated_bonding_curve: account_keys
+                                        [instruction.accounts[4] as usize],
+                                    user: account_keys[instruction.accounts[6] as usize],
+                                    token_program: account_keys[instruction.accounts[8] as usize],
+                                    creator_vault: account_keys[instruction.accounts[9] as usize],
+                                };
 
-                                //check if local cache has alt accounts
-                                let cached_alt_accounts = LOOKUP_TABLE_ACCOUNTS.lock().unwrap();
+                                let new_buy_data = BuyData {
+                                    accounts: buy_accounts.clone(),
+                                    data: buy_ix_data,
+                                };
 
-                                for address_table_lookup in
-                                    v0_message.address_table_lookups.iter().cloned()
-                                {
-                                    if let Some(existing_alt_accounts) = cached_alt_accounts
-                                        .get(&address_table_lookup.account_key.to_string())
-                                    {
-                                        println!(
-                                            "Found in local cache: {}",
-                                            address_table_lookup.account_key.to_string()
-                                        );
-                                        let alt_accounts: Vec<Pubkey> = address_table_lookup
-                                            .writable_indexes
-                                            .iter()
-                                            .chain(address_table_lookup.readonly_indexes.iter())
-                                            .map(|element| {
-                                                Pubkey::from_str_const(
-                                                    &existing_alt_accounts[*element as usize],
-                                                )
-                                            })
-                                            .collect();
-
-                                        account_keys.extend_from_slice(&alt_accounts);
-                                    } else {
-                                        tokio::spawn(async move {
-                                            fetch_alt_accounts(address_table_lookup.account_key);
-                                        });
-                                        break;
-                                    }
+                                if Some(buy_accounts.user) == token_creator {
+                                    dev_buy_data = Some(new_buy_data);
                                 }
-                                continue;
                             }
-
-                            let mut data = &instruction.data[8..];
-                            let sell_ix_data = SellInstructionData::deserialize(&mut data).unwrap();
-                            let sell_accounts = SellInstructionAccounts {
-                                mint: account_keys[instruction.accounts[2] as usize],
-                                user: account_keys[instruction.accounts[6] as usize],
-                            };
-
-                            let new_sell_data = SellData {
-                                accounts: sell_accounts,
-                                data: sell_ix_data,
-                            };
-                            sell_data.push(new_sell_data);
-                            // dev_log!("Parsing took :{:?}", parsing_start_time.elapsed());
                         }
                     }
                 }
@@ -224,100 +152,107 @@ pub fn parse_transaction_data(
         }
 
         VersionedMessage::Legacy(legacy_message) => {
-            //handle recentblockhash
-            set_slot(legacy_message.recent_blockhash);
-
             let account_keys = legacy_message.account_keys;
             if account_keys.contains(&PUMPFUN_PROGRAM_ID) {
-                let _recent_blockhash = legacy_message.recent_blockhash;
+                set_slot(legacy_message.recent_blockhash);
                 let instructions = legacy_message.instructions;
 
                 instructions.iter().for_each(|instruction| {
                     let program_id = account_keys[instruction.program_id_index as usize];
-                    if program_id == PUMPFUN_PROGRAM_ID {
-                        if instruction.data.starts_with(&PUMP_FUN_MINT_DISCRIMINATOR) {
+
+                    if program_id == BUDGET_COMPUTE_PROGRAM {
+                        if instruction
+                            .data
+                            .starts_with(&SET_BUDGET_COMPUTE_UNIT_LIMIT_DISCRIMINATOR)
+                        {
+                            let mut data = &instruction.data[1..];
+                            let budget_compute_unit_limit_data =
+                                BudgetComputeUnitLimit::deserialize(&mut data).unwrap();
+                            budget_compute_unit_limit = budget_compute_unit_limit_data.unit;
+                        } else if instruction
+                            .data
+                            .starts_with(&SET_BUDGET_COMPUTE_UNIT_PRICE_DISCRIMINATOR)
+                        {
+                            let mut data = &instruction.data[1..];
+                            let budget_compute_price =
+                                BudgetComputeUnitPrice::deserialize(&mut data).unwrap();
+                            budget_compute_price_micro_lamports =
+                                budget_compute_price.micro_lamports;
+                        }
+                    } else if program_id == PUMPFUN_PROGRAM_ID {
+                        if instruction
+                            .data
+                            .starts_with(&PUMP_FUN_CREATE_V1_DISCRIMINATOR)
+                        {
+                            is_mint_tx = true;
                             let mut data = &instruction.data[8..];
                             let mint_ix_data = MintInstructionData::deserialize(&mut data).unwrap();
-                            let mint_accounts = MintInstructionAccounts {
-                                mint: account_keys[instruction.accounts[0] as usize],
-                                bonding_curve: account_keys[instruction.accounts[2] as usize],
-                                associated_bonding_curve: account_keys
-                                    [instruction.accounts[3] as usize],
-                                user: account_keys[instruction.accounts[7] as usize],
-                                creator: mint_ix_data.creator,
-                            };
-
-                            let new_mint_data = MintData {
-                                accounts: mint_accounts,
-                            };
-                            mint_data.push(new_mint_data);
-                        } else if instruction.data.starts_with(&PUMP_FUN_BUY_DISCRIMINATOR) {
+                            token_creator = Some(mint_ix_data.creator);
+                        } else if instruction
+                            .data
+                            .starts_with(&PUMP_FUN_CREATE_V2_DISCRIMINATOR)
+                        {
+                            is_mint_tx = true;
                             let mut data = &instruction.data[8..];
-                            let buy_ix_data = BuyInstructionData::deserialize(&mut data).unwrap();
-                            let buy_accounts = BuyInstructionAccounts {
-                                mint: account_keys[instruction.accounts[2] as usize],
-                                user: account_keys[instruction.accounts[6] as usize],
-                            };
+                            let mint_ix_data = MintInstructionData::deserialize(&mut data).unwrap();
+                            token_creator = Some(mint_ix_data.creator);
+                        } else if (instruction.data.starts_with(&PUMP_FUN_BUY_DISCRIMINATOR)
+                            || instruction
+                                .data
+                                .starts_with(&PUMP_FUN_BUY_EXACT_IN_DISCRIMINATOR))
+                            && is_mint_tx
+                        {
+                            let needed_account_keys_index = vec![
+                                instruction.accounts[1] as usize,
+                                instruction.accounts[2] as usize,
+                                instruction.accounts[3] as usize,
+                                instruction.accounts[4] as usize,
+                                instruction.accounts[6] as usize,
+                                instruction.accounts[8] as usize,
+                                instruction.accounts[9] as usize,
+                            ];
+                            let max_index = needed_account_keys_index.iter().max();
 
-                            let new_buy_data = BuyData {
-                                accounts: buy_accounts,
-                                data: buy_ix_data,
-                            };
-                            buy_data.push(new_buy_data);
-                        } else if instruction.data.starts_with(&PUMP_FUN_SELL_DISCRIMINATOR) {
-                            let mut data = &instruction.data[8..];
-                            let sell_ix_data = SellInstructionData::deserialize(&mut data).unwrap();
-                            let sell_accounts = SellInstructionAccounts {
-                                mint: account_keys[instruction.accounts[0] as usize],
-                                user: account_keys[instruction.accounts[0] as usize],
-                            };
+                            if let Some(max_index_value) = max_index
+                                && account_keys.len() > *max_index_value
+                            {
+                                let mut data = &instruction.data[8..];
+                                let buy_ix_data =
+                                    BuyInstructionData::deserialize(&mut data).unwrap();
+                                let buy_accounts = BuyInstructionAccounts {
+                                    fee_recipient: account_keys[instruction.accounts[1] as usize],
+                                    mint: account_keys[instruction.accounts[2] as usize],
+                                    bonding_curve: account_keys[instruction.accounts[3] as usize],
+                                    associated_bonding_curve: account_keys
+                                        [instruction.accounts[4] as usize],
+                                    user: account_keys[instruction.accounts[6] as usize],
+                                    token_program: account_keys[instruction.accounts[8] as usize],
+                                    creator_vault: account_keys[instruction.accounts[9] as usize],
+                                };
 
-                            let new_sell_data = SellData {
-                                accounts: sell_accounts,
-                                data: sell_ix_data,
-                            };
-                            sell_data.push(new_sell_data);
+                                let new_buy_data = BuyData {
+                                    accounts: buy_accounts.clone(),
+                                    data: buy_ix_data,
+                                };
+
+                                if Some(buy_accounts.user) == token_creator {
+                                    dev_buy_data = Some(new_buy_data);
+                                }
+                            }
                         }
                     }
                 });
             }
         }
     };
-    // println!("Parsing took :{:?}", parsing_start_time.elapsed());
-    (mint_data, buy_data, sell_data)
-}
 
-pub fn fetch_alt_accounts(address_lookup_key: Pubkey) {
-    println!(
-        "Other thread is fetching via RPC client: {} ...",
-        address_lookup_key.to_string()
-    );
-
-    let account = RPC_CLIENT.get_account(&address_lookup_key).unwrap();
-
-    match AddressLookupTable::deserialize(&account.data) {
-        Ok(result) => {
-            let all_alt_accounts = result.addresses.to_vec();
-
-            let mut new_alt_hashmap: HashMap<String, Vec<String>> = HashMap::new();
-            new_alt_hashmap.insert(
-                address_lookup_key.to_string(),
-                all_alt_accounts
-                    .iter()
-                    .map(|element| element.to_string())
-                    .collect(),
-            );
-
-            //writing to file
-            if all_alt_accounts.len() == 256 {
-                println!("Writing alt accounts to file and cache...");
-                write_alt_to_file(new_alt_hashmap.clone());
-            }
-
-            //Writing to cache
-            let mut cached_alt_accounts = LOOKUP_TABLE_ACCOUNTS.lock().unwrap();
-            cached_alt_accounts.extend(new_alt_hashmap);
-        }
-        Err(_) => {}
-    };
+    (
+        signature,
+        (
+            budget_compute_unit_limit,
+            budget_compute_price_micro_lamports,
+        ),
+        mint_metadata,
+        dev_buy_data,
+    )
 }

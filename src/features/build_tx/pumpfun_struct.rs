@@ -24,41 +24,35 @@ pub struct PumpFunSwapAccounts {
     pub creator_vault: Pubkey,
     pub event_authority: Pubkey,
     pub program: Pubkey,
-    pub global_volume_accumulator: Option<Pubkey>,
-    pub user_volume_accumulator: Option<Pubkey>,
+    pub global_volume_accumulator: Pubkey,
+    pub user_volume_accumulator: Pubkey,
     pub fee_config: Pubkey,
     pub fee_program: Pubkey,
 }
 
 impl PumpFunSwapAccounts {
-    pub fn from_mint(
-        mint_instruction_account: &MintInstructionAccounts,
-    ) -> Self {
+    pub fn from_dev_buy(buy_instruction_account: &BuyInstructionAccounts) -> Self {
         let associated_user = get_associated_token_address_with_program_id(
             &SIGNER_PUBKEY,
-            &mint_instruction_account.mint,
-            &spl_token::ID,
-        );
-        let (creator_vault, _) = Pubkey::find_program_address(
-            &[CREATOR_VAULT_SEED, &mint_instruction_account.creator.as_ref()],
-            &PUMPFUN_PROGRAM_ID,
+            &buy_instruction_account.mint,
+            &buy_instruction_account.token_program,
         );
 
         Self {
             global: PUMPFUN_GLOBAL,
-            fee_recipient: PUMPFUN_FEE_RECIPIENT,
-            mint: mint_instruction_account.mint,
-            bonding_curve: mint_instruction_account.bonding_curve,
-            associated_bonding_curve: mint_instruction_account.associated_bonding_curve,
+            fee_recipient: buy_instruction_account.fee_recipient,
+            mint: buy_instruction_account.mint,
+            bonding_curve: buy_instruction_account.bonding_curve,
+            associated_bonding_curve: buy_instruction_account.associated_bonding_curve,
             associated_user: associated_user,
             user: *SIGNER_PUBKEY,
             system_program: system_program::ID,
-            token_program: TOKEN_PROGRAM,
-            creator_vault: creator_vault,
+            token_program: buy_instruction_account.token_program,
+            creator_vault: buy_instruction_account.creator_vault,
             event_authority: PUMPFUN_EVENT_AUTHORITY,
             program: PUMPFUN_PROGRAM_ID,
-            global_volume_accumulator: Some(PUMPFUN_GLOBAL_VOLUME_ACCUMULATOR),
-            user_volume_accumulator: Some(*PUMPFUN_USER_VOLUME_ACCUMULATOR),
+            global_volume_accumulator: PUMPFUN_GLOBAL_VOLUME_ACCUMULATOR,
+            user_volume_accumulator: *PUMPFUN_USER_VOLUME_ACCUMULATOR,
             fee_config: PUMPFUN_FEE_CONFIG,
             fee_program: PUMPFUN_FEE_PROGRAM,
         }
@@ -99,43 +93,10 @@ impl PumpFunSwapAccounts {
             AccountMeta::new(self.creator_vault, false),   // #10 - Creator Vault
             AccountMeta::new_readonly(self.event_authority, false), // #11 - Event authority
             AccountMeta::new_readonly(self.program, false), // #12 - Pump.fun program
-            AccountMeta::new(self.global_volume_accumulator.unwrap(), false), // #13 - Global volume accumulator
-            AccountMeta::new(self.user_volume_accumulator.unwrap(), false), // #14 - User volume accumulator
-            AccountMeta::new_readonly(self.fee_config, false),              // #15 - Fee Config
-            AccountMeta::new_readonly(self.fee_program, false),             //#16 - Fee Program
-        ];
-
-        Instruction {
-            program_id: PUMPFUN_PROGRAM_ID,
-            accounts,
-            data,
-        }
-    }
-
-    pub fn get_sell_ix(&mut self, sell_amount: u64) -> Instruction {
-        let mut data = Vec::new();
-
-        let min_sol_out: u64 = 1;
-
-        data.extend_from_slice(&PUMP_FUN_SELL_DISCRIMINATOR);
-        data.extend_from_slice(&sell_amount.to_le_bytes());
-        data.extend_from_slice(&min_sol_out.to_le_bytes());
-
-        let accounts = vec![
-            AccountMeta::new_readonly(self.global, false), // #1 - Global
-            AccountMeta::new(self.fee_recipient, false),   // #2 - Fee Recipient
-            AccountMeta::new_readonly(self.mint, false),   // #3 - Mint
-            AccountMeta::new(self.bonding_curve, false),   // #4 - BondingCurve
-            AccountMeta::new(self.associated_bonding_curve, false), // #5 - Quote Mint (TSFart)
-            AccountMeta::new(self.associated_user, false), // #6 - Associated User
-            AccountMeta::new(self.user, true),             // #7 - User
-            AccountMeta::new_readonly(self.system_program, false), // #8 - System Program
-            AccountMeta::new(self.creator_vault, false),   // #9 - Creator Vault
-            AccountMeta::new_readonly(self.token_program, false), // #10 - Token Program
-            AccountMeta::new_readonly(self.event_authority, false), // #11 - Event authority
-            AccountMeta::new_readonly(self.program, false), // #12 - Pump.fun program
-            AccountMeta::new_readonly(self.fee_config, false), // #13 - Fee Config
-            AccountMeta::new_readonly(self.fee_program, false), //#14 - Fee Program
+            AccountMeta::new(self.global_volume_accumulator, false), // #13 - Global volume accumulator
+            AccountMeta::new(self.user_volume_accumulator, false), // #14 - User volume accumulator
+            AccountMeta::new_readonly(self.fee_config, false),     // #15 - Fee Config
+            AccountMeta::new_readonly(self.fee_program, false),    //#16 - Fee Program
         ];
 
         Instruction {
