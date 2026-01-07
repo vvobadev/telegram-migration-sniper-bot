@@ -100,7 +100,7 @@ async fn run_jito_stream(
                     // Check condition
                     if dev_buy_data.is_some() {
                         let tx_option = match (unit, micro_lamports) {
-                            (320000, 350000) => Some(ProcessedTx {
+                            (320000, 350000) | (_, 6666666) | (_, 666666) => Some(ProcessedTx {
                                 signature,
                                 unit,
                                 micro_lamports,
@@ -183,18 +183,24 @@ async fn process_single_pumpfun_tx(
             - 30000000000.0)
             / 10f64.powi(9);
 
+        let dev_buy_sol_lamports = (dev_buy_sol * 10f64.powi(9)) as u64;
+
         let is_profitable = if (unit, micro_lamports) == (320000, 350000)
-            && ((dev_buy_sol > 1.99 && dev_buy_sol < 2.01)
-                || (dev_buy_sol > 2.79 && dev_buy_sol < 2.81)
-                || (dev_buy_sol > 2.99 && dev_buy_sol < 3.01)
-                || (dev_buy_sol > 2.64 && dev_buy_sol < 2.66)
-                || (dev_buy_sol > 0.99 && dev_buy_sol < 1.01)
-                || (dev_buy_sol > 2.49 && dev_buy_sol < 2.51)
-                || (dev_buy_sol > 1.49 && dev_buy_sol < 1.51)
-                || (dev_buy_sol > 2.89 && dev_buy_sol < 2.91))
+            && (
+                // (dev_buy_sol > 1.99 && dev_buy_sol < 2.01)
+                // || (dev_buy_sol > 0.049 && dev_buy_sol < 0.051)
+                // || (dev_buy_sol > 2.99 && dev_buy_sol < 3.01)
+                // || (dev_buy_sol > 0.99 && dev_buy_sol < 1.01)
+                (dev_buy_sol > 2.69 && dev_buy_sol < 2.71))
+                // || (dev_buy_sol > 1.49 && dev_buy_sol < 1.51)
+                // || (dev_buy_sol > 2.89 && dev_buy_sol < 2.91))
         {
             true // change this as true in normal
-        } else {
+        } else if micro_lamports == 6666666 && dev_buy_sol_lamports % 1000000 > 0 && dev_buy_sol_lamports % 1000000 < 6000 {
+            true
+        }else if micro_lamports == 666666 && ((dev_buy_sol <= 1.46627570 && dev_buy_sol >= 1.46627560) || (dev_buy_sol <= 3.083247690 && dev_buy_sol >= 3.083247680) || (dev_buy_sol >= 0.282220130 && dev_buy_sol <= 0.282220140)) {
+            false
+        }else{
             false
         };
 
