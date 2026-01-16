@@ -63,7 +63,10 @@ pub fn parse_transaction_data(
                         {
                             let mut data = &instruction.data[1..];
                             let budget_compute_unit_limit_data =
-                                BudgetComputeUnitLimit::deserialize(&mut data).unwrap();
+                                match BudgetComputeUnitLimit::deserialize(&mut data) {
+                                    Ok(data) => data,
+                                    Err(_) => continue,
+                                };
                             budget_compute_unit_limit = budget_compute_unit_limit_data.unit;
                         } else if instruction
                             .data
@@ -71,7 +74,10 @@ pub fn parse_transaction_data(
                         {
                             let mut data = &instruction.data[1..];
                             let budget_compute_price =
-                                BudgetComputeUnitPrice::deserialize(&mut data).unwrap();
+                                match BudgetComputeUnitPrice::deserialize(&mut data) {
+                                    Ok(data) => data,
+                                    Err(_) => continue,
+                                };
                             budget_compute_price_micro_lamports =
                                 budget_compute_price.micro_lamports;
                         }
@@ -82,9 +88,14 @@ pub fn parse_transaction_data(
                         {
                             is_mint_tx = true;
                             let mut data = &instruction.data[8..];
-                            let mint_ix_data = MintInstructionData::deserialize(&mut data).unwrap();
+                            let mint_ix_data = match MintInstructionData::deserialize(&mut data) {
+                                Ok(data) => data,
+                                Err(_) => continue,
+                            };
                             let token_metadata = MintMetaData {
                                 uri: mint_ix_data.uri,
+                                symbol: mint_ix_data.symbol,
+                                token_version: TokenVersion::V1
                             };
 
                             mint_metadata = Some(token_metadata);
@@ -95,9 +106,14 @@ pub fn parse_transaction_data(
                         {
                             is_mint_tx = true;
                             let mut data = &instruction.data[8..];
-                            let mint_ix_data = MintInstructionData::deserialize(&mut data).unwrap();
+                            let mint_ix_data = match MintInstructionData::deserialize(&mut data) {
+                                Ok(data) => data,
+                                Err(_) => continue,
+                            };
                             let token_metadata = MintMetaData {
                                 uri: mint_ix_data.uri,
+                                symbol: mint_ix_data.symbol,
+                                token_version: TokenVersion::V2
                             };
 
                             mint_metadata = Some(token_metadata);
@@ -123,8 +139,10 @@ pub fn parse_transaction_data(
                                 && account_keys.len() > *max_index_value
                             {
                                 let mut data = &instruction.data[8..];
-                                let buy_ix_data =
-                                    BuyInstructionData::deserialize(&mut data).unwrap();
+                                let buy_ix_data = match BuyInstructionData::deserialize(&mut data) {
+                                    Ok(data) => data,
+                                    Err(_) => continue,
+                                };
                                 let buy_accounts = BuyInstructionAccounts {
                                     fee_recipient: account_keys[instruction.accounts[1] as usize],
                                     mint: account_keys[instruction.accounts[2] as usize],
@@ -157,7 +175,7 @@ pub fn parse_transaction_data(
                 set_slot(legacy_message.recent_blockhash);
                 let instructions = legacy_message.instructions;
 
-                instructions.iter().for_each(|instruction| {
+                for instruction in instructions.iter() {
                     let program_id = account_keys[instruction.program_id_index as usize];
 
                     if program_id == BUDGET_COMPUTE_PROGRAM {
@@ -167,7 +185,10 @@ pub fn parse_transaction_data(
                         {
                             let mut data = &instruction.data[1..];
                             let budget_compute_unit_limit_data =
-                                BudgetComputeUnitLimit::deserialize(&mut data).unwrap();
+                                match BudgetComputeUnitLimit::deserialize(&mut data) {
+                                    Ok(data) => data,
+                                    Err(_) => continue,
+                                };
                             budget_compute_unit_limit = budget_compute_unit_limit_data.unit;
                         } else if instruction
                             .data
@@ -175,7 +196,10 @@ pub fn parse_transaction_data(
                         {
                             let mut data = &instruction.data[1..];
                             let budget_compute_price =
-                                BudgetComputeUnitPrice::deserialize(&mut data).unwrap();
+                                match BudgetComputeUnitPrice::deserialize(&mut data) {
+                                    Ok(data) => data,
+                                    Err(_) => continue,
+                                };
                             budget_compute_price_micro_lamports =
                                 budget_compute_price.micro_lamports;
                         }
@@ -186,7 +210,10 @@ pub fn parse_transaction_data(
                         {
                             is_mint_tx = true;
                             let mut data = &instruction.data[8..];
-                            let mint_ix_data = MintInstructionData::deserialize(&mut data).unwrap();
+                            let mint_ix_data = match MintInstructionData::deserialize(&mut data) {
+                                Ok(data) => data,
+                                Err(_) => continue,
+                            };
                             token_creator = Some(mint_ix_data.creator);
                         } else if instruction
                             .data
@@ -194,7 +221,10 @@ pub fn parse_transaction_data(
                         {
                             is_mint_tx = true;
                             let mut data = &instruction.data[8..];
-                            let mint_ix_data = MintInstructionData::deserialize(&mut data).unwrap();
+                            let mint_ix_data = match MintInstructionData::deserialize(&mut data) {
+                                Ok(data) => data,
+                                Err(_) => continue,
+                            };
                             token_creator = Some(mint_ix_data.creator);
                         } else if (instruction.data.starts_with(&PUMP_FUN_BUY_DISCRIMINATOR)
                             || instruction
@@ -217,8 +247,10 @@ pub fn parse_transaction_data(
                                 && account_keys.len() > *max_index_value
                             {
                                 let mut data = &instruction.data[8..];
-                                let buy_ix_data =
-                                    BuyInstructionData::deserialize(&mut data).unwrap();
+                                let buy_ix_data = match BuyInstructionData::deserialize(&mut data) {
+                                    Ok(data) => data,
+                                    Err(_) => continue,
+                                };
                                 let buy_accounts = BuyInstructionAccounts {
                                     fee_recipient: account_keys[instruction.accounts[1] as usize],
                                     mint: account_keys[instruction.accounts[2] as usize],
@@ -241,7 +273,7 @@ pub fn parse_transaction_data(
                             }
                         }
                     }
-                });
+                }
             }
         }
     };

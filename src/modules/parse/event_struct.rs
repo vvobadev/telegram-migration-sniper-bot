@@ -13,7 +13,9 @@ pub struct BudgetComputeUnitPrice{
 
 #[derive(Debug, Clone)]
 pub struct MintMetaData{
-    pub uri: String
+    pub uri: String,
+    pub symbol: String,
+    pub token_version: TokenVersion
 }
 
 #[derive(Debug, Clone)]
@@ -145,4 +147,10 @@ pub struct SellInstructionData {
 pub struct SellInstructionAccounts {
     pub mint: Pubkey,
     pub user: Pubkey,
+}
+
+#[derive(Debug, Clone, PartialEq, PartialOrd, Copy)]
+pub enum TokenVersion {
+    V1,
+    V2,
 }

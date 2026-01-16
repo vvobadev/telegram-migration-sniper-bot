@@ -99,15 +99,29 @@ async fn run_jito_stream(
 
                     // Check condition
                     if dev_buy_data.is_some() {
-                        let tx_option = match (unit, micro_lamports) {
-                            (320000, 350000) | (_, 6666666) | (_, 666666) => Some(ProcessedTx {
+                        let tx_option = if (unit, micro_lamports) == (320000, 350000)
+                            || micro_lamports == 666666
+                            || micro_lamports == 6666666
+                        {
+                            Some(ProcessedTx {
                                 signature,
                                 unit,
                                 micro_lamports,
                                 mint_metadata,
                                 dev_buy_data,
-                            }),
-                            _ => None,
+                            })
+                        } else if let Some(data) = mint_metadata.clone()
+                            && data.token_version == TokenVersion::V1
+                        {
+                            Some(ProcessedTx {
+                                signature,
+                                unit,
+                                micro_lamports,
+                                mint_metadata,
+                                dev_buy_data,
+                            })
+                        } else {
+                            None
                         };
 
                         if let Some(tx) = tx_option {
@@ -172,12 +186,12 @@ async fn process_single_pumpfun_tx(
     dev_buy_ix: BuyData,
 ) {
     //Save mint metadata to prevent spam launch
-    let is_existing = LAUNCHED_TOKEN_METADATA_SET.contains(&mint_metadata.uri);
+    let is_existing = LAUNCHED_TOKEN_METADATA_SET.contains(&mint_metadata.uri)
+        && (unit, micro_lamports) == (320000, 350000);
 
     if is_existing {
-        println!("❌ Same metadata already exists, skipping sniper...");
+        println!("🟠 Spam launch!!!, Symbol: {}", mint_metadata.symbol);
     } else {
-        LAUNCHED_TOKEN_METADATA_SET.insert(mint_metadata.uri);
         let dev_buy_sol: f64 = (30000000000.0 * 1073000000000000.0
             / (1073000000000000.0 - dev_buy_ix.data.amount as f64)
             - 30000000000.0)
@@ -186,34 +200,48 @@ async fn process_single_pumpfun_tx(
         let dev_buy_sol_lamports = (dev_buy_sol * 10f64.powi(9)) as u64;
 
         let is_profitable = if (unit, micro_lamports) == (320000, 350000)
-            && (
-                // (dev_buy_sol > 1.99 && dev_buy_sol < 2.01)
-                // || (dev_buy_sol > 0.049 && dev_buy_sol < 0.051)
-                // || (dev_buy_sol > 2.99 && dev_buy_sol < 3.01)
-                // || (dev_buy_sol > 0.99 && dev_buy_sol < 1.01)
-                (dev_buy_sol > 2.69 && dev_buy_sol < 2.71))
-                // || (dev_buy_sol > 1.49 && dev_buy_sol < 1.51)
-                // || (dev_buy_sol > 2.89 && dev_buy_sol < 2.91))
+            && ((dev_buy_sol > 2.69 && dev_buy_sol < 2.71)
+                || (dev_buy_sol > 2.49 && dev_buy_sol < 2.51)
+                || (dev_buy_sol > 2.79 && dev_buy_sol < 2.81)
+                || (dev_buy_sol > 0.99 && dev_buy_sol < 1.01)
+                || (dev_buy_sol > 1.99 && dev_buy_sol < 2.01)
+                || (dev_buy_sol > 1.79 && dev_buy_sol < 1.81)
+                || (dev_buy_sol > 1.19 && dev_buy_sol < 1.21)
+                || (dev_buy_sol > 0.09 && dev_buy_sol < 0.11))
         {
             true // change this as true in normal
-        } else if micro_lamports == 6666666 && dev_buy_sol_lamports % 1000000 > 0 && dev_buy_sol_lamports % 1000000 < 6000 {
+        } else if micro_lamports == 6666666
+            && dev_buy_sol_lamports % 1000000 > 0
+            && dev_buy_sol_lamports % 1000000 < 6000
+            && dev_buy_sol as u64 != 4
+        {
             true
-        }else if micro_lamports == 666666 && ((dev_buy_sol <= 1.46627570 && dev_buy_sol >= 1.46627560) || (dev_buy_sol <= 3.083247690 && dev_buy_sol >= 3.083247680) || (dev_buy_sol >= 0.282220130 && dev_buy_sol <= 0.282220140)) {
-            false
-        }else{
+        } else if micro_lamports == 666666
+            && ((dev_buy_sol <= 1.46627570 && dev_buy_sol >= 1.46627560)
+                || (dev_buy_sol <= 3.083247690 && dev_buy_sol >= 3.083247680)
+                || (dev_buy_sol >= 0.282220130 && dev_buy_sol <= 0.282220140))
+        {
+            true
+        } else if mint_metadata.token_version == TokenVersion::V1
+            && (dev_buy_sol > 4.99 && dev_buy_sol < 5.01)
+        {
+            true
+        } else {
             false
         };
 
         if is_profitable {
+            LAUNCHED_TOKEN_METADATA_SET.insert(mint_metadata.uri);
             let token_price: f64 = (30.0 + dev_buy_sol)
                 / (1073000000.0 - dev_buy_ix.data.amount as f64 / 10f64.powi(6));
 
             info!(
                 "[SNIPE]
                 \t*Hash: {:?}
+                \t*Version: {:?}
                 \t*Dev buy: {:.9} SOL
                 \t*Mint: {}",
-                signature, dev_buy_sol, dev_buy_ix.accounts.mint
+                signature, mint_metadata.token_version, dev_buy_sol, dev_buy_ix.accounts.mint
             );
 
             let buy_tx_remaining_counter = get_buy_tx_remain_counter();
@@ -226,7 +254,11 @@ async fn process_single_pumpfun_tx(
 
                 let mut instructions = Vec::new();
                 let create_ata_ix = pumpfun_swap_accounts.get_create_ata_idempotent_ix();
-                let buy_ix = pumpfun_swap_accounts.get_buy_ix(*BUY_AMOUNT_SOL, token_price);
+                let buy_ix = if (unit, micro_lamports) == (320000, 350000) {
+                    pumpfun_swap_accounts.get_buy_ix(0.096, token_price)
+                } else {
+                    pumpfun_swap_accounts.get_buy_ix(*BUY_AMOUNT_SOL, token_price)
+                };
 
                 instructions.push(create_ata_ix);
                 instructions.push(buy_ix);
@@ -236,5 +268,5 @@ async fn process_single_pumpfun_tx(
                 });
             }
         }
-    }
+    };
 }
