@@ -94,7 +94,7 @@ pub fn pre_warm_zero_slot_endpoint(client: Arc<Client>) {
         
         // Try multiple times to establish connection
         for attempt in 1..=3 {
-            let url = "http://de1.0slot.trade?api-key=335e371309b6492584368e9dc553622d".to_string();
+            let url = "http://de2.0slot.trade?api-key=335e371309b6492584368e9dc553622d".to_string();
             
             match client.get(&url).send().await {
                 Ok(response) => {

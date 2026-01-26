@@ -65,7 +65,7 @@ pub async fn send_0slot_transaction(
     let tx_submission_start = Instant::now();
 
     let response = ZERO_SLOT_HTTP_CLIENT
-        .post("http://de1.0slot.trade?api-key=335e371309b6492584368e9dc553622d")
+        .post("http://de2.0slot.trade?api-key=335e371309b6492584368e9dc553622d")
         .json(&request_body)
         .send()
         .await?;
