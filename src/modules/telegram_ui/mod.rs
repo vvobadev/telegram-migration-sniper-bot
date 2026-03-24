@@ -1535,7 +1535,7 @@ async fn sync_bot_run_state_from_ui(state: &Arc<RwLock<TelegramUiState>>) {
     run.selected_wallet_pubkey = selected.as_ref().map(|w| w.pubkey.clone());
     run.selected_wallet_private_key = selected.as_ref().map(|w| w.private_key.clone());
     run.trading.buy_amount_sol = snapshot.trading.buy_amount_sol;
-    run.trading.slippage = 1.0 + snapshot.trading.slippage_percent as f64 / 100.0;
+    run.trading.slippage = snapshot.trading.slippage_percent as f64;
     run.trading.take_profit = snapshot.trading.take_profit;
     run.trading.stop_loss = snapshot.trading.stop_loss;
     run.trading.trailing = snapshot.trading.trailing;
