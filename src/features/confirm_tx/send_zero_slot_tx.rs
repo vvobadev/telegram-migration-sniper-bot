@@ -1,19 +1,29 @@
 use crate::*;
 use base64;
 use serde_json::json;
+#[allow(deprecated)]
 use solana_sdk::{
     compute_budget::ComputeBudgetInstruction, instruction::Instruction, pubkey::Pubkey,
+    signer::keypair::Keypair,
+    signer::Signer,
     system_instruction, transaction::Transaction,
 };
 use std::str::FromStr;
 use std::time::Instant;
+use crate::BOT_RUN_STATE;
 
+#[allow(deprecated)]
 pub async fn send_0slot_transaction(
     raw_instructions: Vec<Instruction>,
-) -> Result<(), Box<dyn std::error::Error>> {
+    keypair: Keypair,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let start_time = Instant::now();
 
-    let (cu, priority_fee_micro_lamport, third_party_fee) = *PRIORITY_FEE;
+    let run_state = BOT_RUN_STATE.read().await.clone();
+    let cu: u32 = default_cu();
+    let third_party_fee = run_state.trading.tip_fee_sol;
+    let priority_fee_micro_lamport = run_state.trading.priority_fee_micro_lamports;
+    let signer_pubkey = keypair.pubkey();
 
     let mut total_instruction = Vec::new();
 
@@ -30,18 +40,18 @@ pub async fn send_0slot_transaction(
     //tip ix
     let tip_receiver = Pubkey::from_str("TpdxgNJBWZRL8UXF5mrEsyWxDWx9HQexA9P1eTWQ42p").unwrap();
     let tip_transfer_instruction = system_instruction::transfer(
-        &SIGNER_PUBKEY,                           // Sender's public key
+        &signer_pubkey,                           // Sender's public key
         &tip_receiver,                            // Tip receiver's public key
         (third_party_fee * 10f64.powi(9)) as u64, // Amount to transfer as a tip (0.001 SOL in this case)
     );
 
     total_instruction.push(tip_transfer_instruction);
 
-    let mut transaction = Transaction::new_with_payer(&total_instruction, Some(&SIGNER_PUBKEY));
+    let mut transaction = Transaction::new_with_payer(&total_instruction, Some(&signer_pubkey));
 
     // Sign the transaction with the sender's keypair
     transaction
-        .try_sign(&[SIGNER_KEYPAIR.insecure_clone()], get_slot())
+        .try_sign(&[keypair.insecure_clone()], get_slot())
         .expect("Failed to sign transaction");
 
     let serialized_transaction = bincode::serialize(&transaction).unwrap();

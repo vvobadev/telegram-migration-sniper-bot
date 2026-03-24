@@ -1,41 +1,10 @@
-use crate::*;
-use lazy_static::lazy_static;
 use once_cell::sync::Lazy;
 use reqwest::Client;
-use solana_sdk::{
-    pubkey::Pubkey,
-    signer::{Signer, keypair::Keypair},
-};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::time::Duration;
-
-use crate::CONFIG;
-
-//Bot mode
-pub static DEV_MODE: Lazy<bool> = Lazy::new(|| CONFIG.mode.is_dev_mode);
-pub static BUY_TX_COUNTER: Lazy<AtomicI32> =
-    Lazy::new(|| AtomicI32::new(CONFIG.mode.buy_tx_counter));
-
-pub fn decrese_buy_tx_remain_counter() {
-    BUY_TX_COUNTER.fetch_sub(1, Ordering::SeqCst);
-}
-
-pub fn get_buy_tx_remain_counter() -> i32 {
-    BUY_TX_COUNTER.load(Ordering::SeqCst)
-}
-
-//Wallet key
-pub static SIGNER_KEYPAIR: Lazy<Keypair> = Lazy::new(|| {
-    let wallet: Keypair = Keypair::from_base58_string(&CONFIG.wallet_config.private_key);
-    wallet
-});
-
-pub static SIGNER_PUBKEY: Lazy<Pubkey> = Lazy::new(|| {
-    let wallet: Keypair = Keypair::from_base58_string(&CONFIG.wallet_config.private_key);
-    wallet.pubkey()
-});
-
+use solana_client::nonblocking::rpc_client::RpcClient;
+use solana_sdk::commitment_config::CommitmentConfig;
+use solana_sdk::commitment_config::CommitmentLevel;
 
 pub static ZERO_SLOT_HTTP_CLIENT: Lazy<Arc<Client>> = Lazy::new(|| {
     println!("🔄 Initializing 0-slot HTTP client...");
@@ -60,33 +29,6 @@ pub static ZERO_SLOT_HTTP_CLIENT: Lazy<Arc<Client>> = Lazy::new(|| {
     
     client_arc
 });
-
-//Buy setting
-pub static BUY_AMOUNT_SOL: Lazy<f64> = Lazy::new(|| CONFIG.buy_setting.buy_amount_sol);
-
-//Slippage
-pub static SLIPPAGE: Lazy<f64> =
-    Lazy::new(|| 1.0 + CONFIG.slippage_config.slippage_percent as f64 / 100.0);
-
-//Fee
-pub static PRIORITY_FEE: Lazy<(u64, u64, f64)> = Lazy::new(|| {
-    let cu: u64 = CONFIG.fee_config.cu;
-    let priority_fee_micro_lamport = CONFIG.fee_config.priority_fee_micro_lamport;
-
-    let third_party_fee = CONFIG.fee_config.third_party_fee;
-
-    (cu, priority_fee_micro_lamport, third_party_fee)
-});
-
-lazy_static! {
-    pub static ref AUTO_TURNOFF: AtomicBool = AtomicBool::new(false);
-}
-
-pub fn show_bot_settings() {
-    log!("Public key: {:?}", *SIGNER_PUBKEY);
-    log!("Buy settings: {:?}", CONFIG.buy_setting);
-    log!("Slippage: {:?}%", *SLIPPAGE);
-}
 
 pub fn pre_warm_zero_slot_endpoint(client: Arc<Client>) {
     tokio::spawn(async move {
@@ -118,3 +60,27 @@ pub fn pre_warm_zero_slot_endpoint(client: Arc<Client>) {
         }
     });
 }
+
+fn connection_rpc() -> String {
+    std::env::var("RPC_ENDPOINT").unwrap_or_else(|_| "https://api.mainnet-beta.solana.com".to_string())
+}
+
+fn grpc_endpoint() -> String {
+    std::env::var("GRPC_ENDPOINT").unwrap_or_else(|_| "https://grpc.mainnet.solana.com".to_string())
+}
+
+fn grpc_token() -> String {
+    std::env::var("GRPC_TOKEN").unwrap_or_default()
+}
+
+pub static RPC_ENDPOINT: Lazy<String> = Lazy::new(connection_rpc);
+pub static GRPC_ENDPOINT: Lazy<String> = Lazy::new(grpc_endpoint);
+pub static GRPC_TOKEN: Lazy<String> = Lazy::new(grpc_token);
+pub static RPC_CLIENT: Lazy<Arc<RpcClient>> = Lazy::new(|| {
+    Arc::new(RpcClient::new_with_commitment(
+        connection_rpc(),
+        CommitmentConfig {
+            commitment: CommitmentLevel::Processed,
+        },
+    ))
+});
